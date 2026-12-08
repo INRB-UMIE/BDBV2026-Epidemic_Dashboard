@@ -1832,6 +1832,11 @@ function styleFn(feature) {
   if (activeView === "trends" && trendsColorMode === "recency") {
     return trendsRecencyStyle(feature.properties.nom);
   }
+  // Health Area scope: the areas carry the choropleth, so the zone beneath is
+  // outline only (otherwise its fill would show through the area colours).
+  if (healthAreaColoured()) {
+    return Object.assign({}, zoneStroke("rest"), {fillOpacity: 0});
+  }
   const ref = feature.properties.nom;
   const v = currentValues.get(ref);
   const has = v != null && !Number.isNaN(v);
@@ -2957,31 +2962,116 @@ function healthAreaBoundaries() {
 map.createPane("health-area");
 map.getPane("health-area").style.zIndex = "420";
 
-function healthAreaStyle(state) {
+// --- cumulative confirmed cases per health area (choropleth) ---
+// Source: PAYLOAD.trends.cases.health_areas[key] = {start, obs[], imp[]}, daily
+// confirmed cases BY SYMPTOM-ONSET DATE (the same series the area chart draws),
+// so the map and the chart agree. Cumulative to slider date D = cases with
+// onset on or before D, using today's data. This differs from the zone map,
+// which shows what each INSP sitrep reported on its own date.
+const _haCum = {};
+let _haDomain = null;
+
+function healthAreaCumSeries(key) {
+  if (_haCum[key] !== undefined) return _haCum[key];
+  const d = PAYLOAD.trends && PAYLOAD.trends.cases && PAYLOAD.trends.cases.health_areas;
+  const e = d && d[key];
+  let out = null;
+  if (e && e.start && e.obs) {
+    const cum = [];
+    let run = 0;
+    for (let i = 0; i < e.obs.length; i++) {
+      run += (e.obs[i] || 0) + ((e.imp && e.imp[i]) || 0);
+      cum.push(run);
+    }
+    out = {start: e.start, cum: cum};
+  }
+  _haCum[key] = out;
+  return out;
+}
+
+function isoDayDiff(a, b) {
+  const pa = String(a).slice(0, 10).split("-"), pb = String(b).slice(0, 10).split("-");
+  return Math.round((Date.UTC(+pb[0], +pb[1] - 1, +pb[2]) - Date.UTC(+pa[0], +pa[1] - 1, +pa[2])) / 86400000);
+}
+
+// The date the slider is on. At its last position we show the full total, so
+// onset dates that fall after the last sitrep date are not dropped.
+function trendsSliderIso() {
+  const ts = PAYLOAD.confirmed_timeseries;
+  if (!ts || !ts.dates || !ts.dates.length) return "9999-12-31";
+  if (trendsDateIdx >= ts.dates.length - 1) return "9999-12-31";
+  return ts.dates[trendsDateIdx];
+}
+
+function healthAreaCasesAt(key, iso) {
+  const s = healthAreaCumSeries(key);
+  if (!s) return 0;
+  const i = isoDayDiff(s.start, iso);
+  if (i < 0) return 0;
+  return s.cum[Math.min(i, s.cum.length - 1)];
+}
+
+// Fixed for the whole animation (full totals), so colours are comparable
+// from one slider position to the next. Log scale, like the zone map.
+function healthAreaDomain() {
+  if (_haDomain) return _haDomain;
+  let hi = 1;
+  healthAreaBoundaries().features.forEach(function (f) {
+    const s = healthAreaCumSeries(f.properties.key);
+    if (s && s.cum.length) hi = Math.max(hi, s.cum[s.cum.length - 1]);
+  });
+  const layer = getLayer("obs::confirmed");
+  _haDomain = {min: 1, max: hi <= 1 ? 2 : hi, isLog: true,
+    palette: PALETTES[(layer && layer.palette) || "reds"] || REDS};
+  return _haDomain;
+}
+
+// True when the areas carry the choropleth (the zone fills are then off).
+function healthAreaColoured() {
+  return activeView === "trends" && trendsScope === "health_area" && trendsColorMode === "cumulative";
+}
+
+function healthAreaFillStyle(key) {
+  // Fill stays ON (transparent) when not coloured so a click anywhere inside
+  // the area lands on it, not only on its border.
+  if (!healthAreaColoured()) return {fillOpacity: 0};
+  const v = healthAreaCasesAt(key, trendsSliderIso());
+  if (v <= 0) return {fillColor: ZERO_FILL, fillOpacity: 0.55};
+  const d = healthAreaDomain();
+  let tt = (Math.log(v) - Math.log(d.min)) / (Math.log(d.max) - Math.log(d.min));
+  if (!isFinite(tt)) tt = 0;
+  tt = Math.max(0, Math.min(1, tt));
+  return {fillColor: rgb(lerpColor(d.palette, tt)), fillOpacity: 0.85};
+}
+
+function healthAreaStyle(state, key) {
   const base = zoneWeight(map.getZoom()) * zoneNum("--health-area-weight-mult", "0.55");
   if (state === "hover") {
-    return Object.assign({}, zoneStroke("hover"), {fillOpacity: 0});
+    return Object.assign({}, zoneStroke("hover"), healthAreaFillStyle(key));
   }
-  return {
+  return Object.assign({
     color: themeVar("--zone-stroke", "#fdfaf4"),
     opacity: zoneNum("--health-area-stroke-opacity", "0.75"),
     weight: base,
-    // fill stays ON (transparent) so a click anywhere inside the area lands
-    // on it, not only on its border.
     fill: true,
-    fillOpacity: 0,
-  };
+  }, healthAreaFillStyle(key));
+}
+
+// Repaint the area fills (slider tick / colour-mode change).
+function restyleHealthAreas() {
+  if (!map.hasLayer(healthAreaLayer)) return;
+  healthAreaLayer.setStyle(function (f) { return healthAreaStyle("rest", f.properties.key); });
 }
 
 const healthAreaLayer = L.geoJSON(healthAreaBoundaries(), {
   pane: "health-area",
-  style: function () { return healthAreaStyle("rest"); },
+  style: function (f) { return healthAreaStyle("rest", f.properties.key); },
   onEachFeature: function (feature, layer) {
     layer.on({
       mouseover: function (e) {
         if (mapMoving) return;
         if (feature.properties.key === trendsSelectedKey) return;
-        e.target.setStyle(healthAreaStyle("hover"));
+        e.target.setStyle(healthAreaStyle("hover", feature.properties.key));
         e.target.bringToFront();
       },
       mouseout: function (e) {
@@ -2993,8 +3083,14 @@ const healthAreaLayer = L.geoJSON(healthAreaBoundaries(), {
         setTrendsSelection(key === trendsSelectedKey ? null : key);
       },
     });
-    layer.bindTooltip(function () { return escHtml(healthAreaLabel(feature.properties.key)); },
-      {sticky: true, direction: "top"});
+    layer.bindTooltip(function () {
+      const key = feature.properties.key;
+      let html = escHtml(healthAreaLabel(key));
+      if (healthAreaColoured()) {
+        html += ": " + healthAreaCasesAt(key, trendsSliderIso()).toLocaleString();
+      }
+      return html;
+    }, {sticky: true, direction: "top"});
   },
 });
 
@@ -3020,7 +3116,7 @@ function syncHealthAreaLayer() {
   const on = activeView === "trends" && trendsScope === "health_area";
   if (on && !map.hasLayer(healthAreaLayer)) healthAreaLayer.addTo(map);
   if (!on && map.hasLayer(healthAreaLayer)) map.removeLayer(healthAreaLayer);
-  if (on) healthAreaLayer.setStyle(function () { return healthAreaStyle("rest"); });
+  if (on) restyleHealthAreas();
   const sel = on && trendsSelectedKey ? findHealthAreaLayer(trendsSelectedKey) : null;
   healthAreaRings.set(sel ? [sel.feature] : []);
 }
@@ -3137,6 +3233,7 @@ function setTrendsScope(scope) {
     geoLayer.setStyle(styleFn);
     showProvinceOutlines();
   }
+  initTrendsLegendBar();
   refreshZoneSelection();
   syncHealthAreaLayer();
 }
@@ -3484,9 +3581,17 @@ function initTrendsLegendBar() {
     stops.push(rgb(lerpColor(palette, t)) + " " + Math.round(t * 100) + "%");
   }
   bar.style.background = "linear-gradient(to right, " + stops.join(", ") + ")";
-  const lo = ts.min_positive || 1;
-  const hi = ts.max_confirmed || 1;
+  const areaScope = trendsScope === "health_area";
+  const dom = areaScope ? healthAreaDomain() : null;
+  const lo = dom ? dom.min : (ts.min_positive || 1);
+  const hi = dom ? dom.max : (ts.max_confirmed || 1);
   const mid = Math.sqrt(lo * hi);
+  const descEl = document.getElementById("trends-legend-desc");
+  if (descEl) {
+    const k = areaScope ? "ui.trends_legend_desc_area" : "ui.trends_legend_desc";
+    descEl.setAttribute("data-i18n", k);
+    descEl.textContent = t(k);
+  }
   const ticks = document.getElementById("trends-legend-ticks");
   if (ticks) {
     ticks.innerHTML =
@@ -3526,7 +3631,10 @@ function setTrendsColorMode(mode) {
   trendsColorMode = next;
   syncTrendsModeToggle();
   // Re-paint the current frame without restarting the animation.
-  if (activeView === "trends") geoLayer.setStyle(styleFn);
+  if (activeView === "trends") {
+    geoLayer.setStyle(styleFn);
+    restyleHealthAreas();
+  }
 }
 
 function updateTrendsDateLabel() {
@@ -3559,6 +3667,7 @@ function recomputeTrendsMap() {
   // No selection re-paint needed: the ring lives in its own pane and survives
   // this restyle untouched. This fires on every time-slider tick.
   geoLayer.setStyle(styleFn);
+  restyleHealthAreas();
 }
 
 function restoreCaseMarkersForView(view) {
