@@ -279,10 +279,12 @@ def main(argv=None) -> int:
         features.append({
             "type": "Feature",
             "properties": {
-                "province": rec.get("Province", ""),
-                "zone": rec.get("ZS", ""),
-                "area": rec.get("AS_", ""),
-                "pcode": rec.get("PCODE", ""),
+                # GRID3 COD Health Areas (province / zonesante / airesante / as_uid) or the older
+                # RDC_Aires de sante shapefile (Province / ZS / AS_ / PCODE).
+                "province": rec.get("province", rec.get("Province", "")),
+                "zone": rec.get("zonesante", rec.get("ZS", "")),
+                "area": rec.get("airesante", rec.get("AS_", "")),
+                "pcode": rec.get("as_uid", rec.get("PCODE", "")),
             },
             "geometry": geom,
         })
