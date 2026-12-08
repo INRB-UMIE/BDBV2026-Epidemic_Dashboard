@@ -112,6 +112,7 @@ ui:
   flow_arc_tooltip: "{from} → {to} : {count} personnes"
   trends_confirmed_title: "Cas confirmés (cumul)"
   trends_legend_desc: "Transcrits des sitreps INSP. Les cas peuvent parfois être révisés à la baisse entre sitreps consécutifs."
+  trends_legend_desc_area: "Cas confirmés par date de début des symptômes, cumulés jusqu'à la date affichée. Les aires sans contour cartographié ne sont pas colorées."
   trends_scale_log: "(échelle log)"
   trends_scale_linear: "(échelle linéaire)"
   trends_as_of: "Au —"

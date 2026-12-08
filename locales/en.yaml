@@ -112,6 +112,7 @@ ui:
   flow_arc_tooltip: "{from} → {to}: {count} persons"
   trends_confirmed_title: "Confirmed cases (cumulative)"
   trends_legend_desc: "Transcribed from INSP sitreps. Cases are sometimes revised downwards in consecutive sitreps."
+  trends_legend_desc_area: "Confirmed cases by symptom onset date, summed up to the date shown. Areas without a mapped boundary are not coloured."
   trends_scale_log: "(log scale)"
   trends_scale_linear: "(linear scale)"
   trends_as_of: "As of —"
