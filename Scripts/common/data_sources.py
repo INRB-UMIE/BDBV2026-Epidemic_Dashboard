@@ -2460,17 +2460,19 @@ def _load_local_csv_fields(
         "Bena Tshiadi": "Bena Tshadi",
         "Djalo Djeka": "Djalo Ndjeka",
         "Hauts-Plateaux": "Haut Plateau",
+        "Lolanga Mampoko": "Mampoko",
         "Mwene Ditu": "Mweneditu",
     }
 
     def resolve_nom(name: str, ref: str) -> str | None:
         if ref and ref in noms_by_ref:
             return noms_by_ref[ref]
-        alias = aliases.get(name, name)
-        key = _health_zone_name_key(alias)
-        matches = names_by_key.get(key, [])
-        if len(matches) == 1:
-            return matches[0]
+        for candidate in (aliases.get(name), name):
+            if candidate is None:
+                continue
+            matches = names_by_key.get(_health_zone_name_key(candidate), [])
+            if len(matches) == 1:
+                return matches[0]
         translated = _NAME_TO_NOM.get(name)
         return translated if translated in build_props else None
 
