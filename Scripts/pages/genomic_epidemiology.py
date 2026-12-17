@@ -85,7 +85,7 @@ _BODY = r"""<div id="genomic-panel">
       <span class="gen-title" tabindex="0">
         <h2 data-i18n="ui.genomic.corr_title">Cases vs sequenced genomes</h2>
         <span class="gen-info" aria-hidden="true">i</span>
-        <span class="gen-tip" role="tooltip" data-i18n="ui.genomic.corr_tip">Each point is a health zone: total confirmed cases from the rolling-positivity table versus genomes in the phylogeny. Marker size scales with the fraction of cases sequenced (genomes / cases). Zones well below the proportional reference line have disproportionately few sequences relative to their case burden. Toggle Raw for linear counts or Log–log to compare zones across orders of magnitude.</span>
+        <span class="gen-tip" role="tooltip" data-i18n="ui.genomic.corr_tip">Each point is a health zone: confirmed cases from the rolling-positivity table, with onset up to the most recent sampled genome, versus genomes in the phylogeny. Marker size scales with the fraction of cases sequenced (genomes / cases). Zones well below the proportional reference line have disproportionately few sequences relative to their case burden. Toggle Raw for linear counts or Log–log to compare zones across orders of magnitude.</span>
       </span>
       <span class="gen-toggles">
         <button type="button" id="gen-corr-log" class="gen-toggle" aria-pressed="true" data-i18n="ui.genomic.corr_log" data-i18n-title="ui.genomic.corr_log_title" title="Plot log–log transformed counts">Log–log</button>

@@ -355,7 +355,7 @@ ui:
     observed: "observed"
     imputed_short: "imputed"
     corr_title: "Cases vs sequenced genomes"
-    corr_tip: "Each point is a health zone: total confirmed cases from the rolling-positivity table versus genomes in the phylogeny. Marker size scales with the fraction of cases sequenced (genomes / cases). Zones well below the proportional reference line have disproportionately few sequences relative to their case burden. Toggle Raw for linear counts or Log–log to compare zones across orders of magnitude."
+    corr_tip: "Each point is a health zone: confirmed cases from the rolling-positivity table, with onset up to the most recent sampled genome, versus genomes in the phylogeny. Marker size scales with the fraction of cases sequenced (genomes / cases). Zones well below the proportional reference line have disproportionately few sequences relative to their case burden. Toggle Raw for linear counts or Log–log to compare zones across orders of magnitude."
     corr_raw: "Raw"
     corr_raw_title: "Plot raw case and genome counts"
     corr_log: "Log–log"
