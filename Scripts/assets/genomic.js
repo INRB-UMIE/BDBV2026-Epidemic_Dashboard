@@ -333,16 +333,11 @@
   function renderNePanel(genomic) {
     var host = document.getElementById("gen-ne-body");
     if (!host) return;
+    // _attach_ne_products sets ne_stale when the Ne run is older than the
+    // tree. The note's text is translated by engine.js from its data-i18n key,
+    // so only its visibility is set here.
     var noteEl = document.getElementById("gen-ne-stale-note");
-    if (noteEl) {
-      if (genomic && genomic.ne_stale_note) {
-        noteEl.textContent = genomic.ne_stale_note;
-        noteEl.hidden = false;
-      } else {
-        noteEl.textContent = "";
-        noteEl.hidden = true;
-      }
-    }
+    if (noteEl) noteEl.hidden = !(genomic && genomic.ne_stale);
     var sg = genomic.skygrid;
     if (!sg) { host.textContent = "No Ne data"; return; }
     var meta = sg;
