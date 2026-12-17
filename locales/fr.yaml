@@ -355,7 +355,7 @@ ui:
     observed: "observés"
     imputed_short: "imputés"
     corr_title: "Cas vs génomes séquencés"
-    corr_tip: "Chaque point est une zone de santé : total des cas confirmés issus de la table de positivité glissante versus génomes dans la phylogénie. La taille du marqueur est proportionnelle à la fraction de cas séquencés (génomes / cas). Les zones nettement sous la droite de référence proportionnelle ont disproportionnellement peu de séquences par rapport à leur fardeau de cas. Basculez entre Brut (échelles linéaires) et Log–log pour comparer des zones d'ordres de grandeur différents."
+    corr_tip: "Chaque point est une zone de santé : cas confirmés issus de la table de positivité glissante, avec une date de début jusqu'au génome échantillonné le plus récent, versus génomes dans la phylogénie. La taille du marqueur est proportionnelle à la fraction de cas séquencés (génomes / cas). Les zones nettement sous la droite de référence proportionnelle ont disproportionnellement peu de séquences par rapport à leur fardeau de cas. Basculez entre Brut (échelles linéaires) et Log–log pour comparer des zones d'ordres de grandeur différents."
     corr_raw: "Brut"
     corr_raw_title: "Afficher les effectifs bruts de cas et de génomes"
     corr_log: "Log–log"

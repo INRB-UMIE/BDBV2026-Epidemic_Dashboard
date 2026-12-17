@@ -55,3 +55,32 @@ def test_rolling_positivity_sums_zones_when_no_national(tmp_path):
         csv_path=path, known_noms={"Bunia", "Gety"},
     )
     assert res["national"]["2026-06-01"]["observed"] == 5
+
+
+def test_zone_case_totals_stop_at_the_last_sampled_genome(tmp_path):
+    """Cases vs genomes compares like with like: genomes stop at the tree's
+    most recent sample, so cases after it are not counted in the totals
+    (#100). The time series keeps them for the "beyond tree" view."""
+    path = tmp_path / "rolling_positivity.csv"
+    path.write_text(
+        "date_of_symptom_onset_imputed,confirmed_case,spatial_scale,health_zone\n"
+        "2026-10-25,2,healthzone,Beni\n"
+        "2026-10-26,3,healthzone,Beni\n"
+        "2026-10-27,5,healthzone,Beni\n"
+        "2026-12-10,7,healthzone,Mandima\n",
+        encoding="utf-8",
+    )
+    res = ds.load_rolling_positivity_case_series(
+        csv_path=path, known_noms={"Beni", "Mandima"},
+        tree_most_recent="2026-10-26",
+    )
+    # 2026-10-26 is the last sampled genome: on that day counts, after it not.
+    assert res["zone_case_totals"] == {"Beni": 5, "Mandima": 0}
+    assert res["by_zone"]["Beni"]["2026-10-27"] == {"observed": 5, "imputed": 0}
+    assert res["by_zone"]["Mandima"]["2026-12-10"] == {"observed": 7, "imputed": 0}
+
+    # Without a tree date every case counts, as before.
+    res = ds.load_rolling_positivity_case_series(
+        csv_path=path, known_noms={"Beni", "Mandima"},
+    )
+    assert res["zone_case_totals"] == {"Beni": 10, "Mandima": 7}

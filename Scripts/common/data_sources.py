@@ -5142,7 +5142,11 @@ def load_rolling_positivity_case_series(
                     d, {"observed": 0, "imputed": 0},
                 )
                 bucket["observed"] += n
-                zone_case_totals[z] = zone_case_totals.get(z, 0) + n
+                # The scatter divides genomes by these cases, and the genomes
+                # stop at the tree's most recent sample: count only the cases
+                # up to that date so both cover the same window.
+                in_tree = tree_most_recent is None or d <= tree_most_recent
+                zone_case_totals[z] = zone_case_totals.get(z, 0) + (n if in_tree else 0)
             elif scale == "national":
                 bucket = national.setdefault(d, {"observed": 0, "imputed": 0})
                 bucket["observed"] += n
