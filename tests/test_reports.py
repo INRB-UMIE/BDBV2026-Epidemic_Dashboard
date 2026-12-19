@@ -47,3 +47,44 @@ def test_folders_ordered_by_most_recent_report():
     out = rep.sort_folders([mk("Genomic", "2026-09-28"), mk("Rt", "2026-11-18"),
                             mk("Contact_Tracing", "2026-10-14"), mk("A", "2026-11-18")])
     assert [f["id"] for f in out] == ["A", "Rt", "Contact_Tracing", "Genomic"]
+
+
+class _Response:
+    def __init__(self, body):
+        self._body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self):
+        return self._body
+
+
+def test_api_get_quotes_a_folder_name_with_a_space(monkeypatch):
+    requested = []
+
+    def urlopen(req, **kwargs):
+        requested.append(req.full_url)
+        return _Response(b"[]")
+
+    monkeypatch.setattr(rep.urllib.request, "urlopen", urlopen)
+    assert rep._api_get("Report 12") == []
+    assert "/contents/Report%2012?ref=" in requested[0]
+
+
+def test_an_invalid_listing_url_does_not_stop_the_build(monkeypatch):
+    import http.client
+
+    def api_get(path):
+        raise http.client.InvalidURL("URL can't contain control characters")
+
+    monkeypatch.setattr(rep, "_api_get", api_get)
+    assert rep._list_from_github() is None
+
+
+def test_pdf_url_quotes_the_folder_and_file_name():
+    url = rep.pdf_url("Report 12", "2026-10-01_Weekly report_EN.pdf")
+    assert url.endswith("/Report%2012/2026-10-01_Weekly%20report_EN.pdf")
