@@ -73,3 +73,36 @@ def test_loader_backfills_cutoff_from_run_info(tmp_path, monkeypatch):
     assert out is not None
     assert out["cutoff_date"] == "2026-10-28"
     assert "Rethy" in out["zones"]
+
+
+FLOAT_HORIZON_RISK_CSV = (
+    "health_zone,province,horizon,was_active_before,p_case_invasion,rr_nat\n"
+    "Rethy,Ituri,1,FALSE,0.039,44.7\n"
+    "Rethy,Ituri,2,FALSE,0.081,44.7\n"
+    "Aru,Ituri,,FALSE,0.5,1.0\n"
+)
+
+
+def test_loader_picks_horizon_one_from_a_float_horizon_column(tmp_path, monkeypatch):
+    # One blank horizon cell makes pandas read the column as float ("1.0", "2.0")
+    root = _make_sir_repo(tmp_path / "sir")
+    (root / "outputs" / "2026-10-28" / "bayes_risk_scores_all_zones.csv").write_text(
+        FLOAT_HORIZON_RISK_CSV)
+    _isolate(monkeypatch, tmp_path, root)
+    out = ds.load_invasion_risk_estimates()
+    assert out is not None
+    assert out["horizon"] == 1
+    assert out["zones"]["Rethy"]["p_case_invasion"] == 0.039
+    assert "Aru" not in out["zones"]
+
+
+def test_loader_warns_when_no_horizon_matches(tmp_path, monkeypatch, capsys):
+    root = _make_sir_repo(tmp_path / "sir")
+    (root / "outputs" / "2026-10-28" / "bayes_risk_scores_all_zones.csv").write_text(
+        "health_zone,province,horizon,was_active_before,p_case_invasion,rr_nat\n"
+        "Rethy,Ituri,3,FALSE,0.039,44.7\n")
+    _isolate(monkeypatch, tmp_path, root)
+    out = ds.load_invasion_risk_estimates()
+    assert out is not None
+    assert out["horizon"] is None
+    assert "WARNING: invasion risk has a horizon column but no horizon 1 or 2" in capsys.readouterr().out

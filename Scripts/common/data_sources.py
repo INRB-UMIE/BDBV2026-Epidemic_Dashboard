@@ -1556,13 +1556,19 @@ def load_invasion_risk_estimates(effective_active_noms: set[str] | None = None) 
 
     horizon_used = None
     if "horizon" in df.columns:
-        as_str = df["horizon"].astype(str).str.strip()
-        for candidate in ("1", "2"):
-            subset = df[as_str == candidate]
+        # Numeric compare (NOT stringified): one blank cell makes pandas read the
+        # column as float, so "1" would be "1.0", no row would match and the
+        # frame would keep every horizon (as in load_bayes_import_force_pairwise).
+        horizon = pd.to_numeric(df["horizon"], errors="coerce")
+        for candidate in (1, 2):
+            subset = df[horizon == candidate]
             if not subset.empty:
                 df = subset
-                horizon_used = int(candidate)
+                horizon_used = candidate
                 break
+        if horizon_used is None:
+            print("  WARNING: invasion risk has a horizon column but no horizon 1 or 2 "
+                  "rows; showing the rows unfiltered")
 
     cutoff_dates = []
     if "cutoff_date" in df.columns:
