@@ -18,11 +18,13 @@ Set ``REPORTS_FETCH=0`` to skip GitHub and use the local checkout only.
 from __future__ import annotations
 
 import datetime
+import http.client
 import json
 import os
 import re
 import ssl
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -45,10 +47,14 @@ _USER_AGENT = "BDBV2026-Dashboard-Build/1.0"
 def pdf_url(folder: str, name: str) -> str:
     """jsDelivr serves the PDF as application/pdf, so the browser opens it
     itself rather than showing GitHub's HTML preview page."""
+    folder, name = urllib.parse.quote(folder), urllib.parse.quote(name)
     return f"https://cdn.jsdelivr.net/gh/{REPORTS_REPO}@{REPORTS_REF}/{folder}/{name}"
 
 
 def _api_get(path: str):
+    # A folder name of the reports repo can hold a space or another character
+    # that isn't valid in a URL
+    path = urllib.parse.quote(path)
     url = f"https://api.github.com/repos/{REPORTS_REPO}/contents/{path}?ref={REPORTS_REF}"
     headers = {"Accept": "application/vnd.github+json", "User-Agent": _USER_AGENT}
     token = os.environ.get("GITHUB_TOKEN", "").strip()
@@ -80,7 +86,10 @@ def _list_from_github() -> dict[str, list[tuple[str, int]]] | None:
                 if i.get("type") == "file" and str(i.get("name", "")).lower().endswith(".pdf")
             ]
         return out
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError) as exc:
+    # http.client.HTTPException (InvalidURL, a dropped connection) is neither an
+    # OSError nor a ValueError, and one bad folder must not stop the whole build
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError,
+            ValueError, KeyError) as exc:
         print(f"  NOTE: reports listing from GitHub failed: {exc}")
         return None
 
