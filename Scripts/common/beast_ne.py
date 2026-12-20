@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 import re
 from pathlib import Path
 
@@ -81,6 +82,9 @@ def _parse_ne_txt(path: Path) -> dict | None:
             hi = float(row.get("upper") or "")
         except (TypeError, ValueError):
             continue
+        # NaN or inf would make the page JSON invalid (allow_nan=False).
+        if not all(math.isfinite(v) for v in (med, lo, hi)):
+            continue
         points.append({
             "date": date,
             "neMedian": med,
@@ -126,10 +130,14 @@ def _parse_skygrid_tsv(path: Path) -> dict | None:
             hi = float(row.get("upper_95_hpd") or row.get("upper_95_qi") or "")
         except (TypeError, ValueError):
             continue
+        if not all(math.isfinite(v) for v in (med, lo, hi)):
+            continue
         tbp_raw = row.get("time_into_past")
         try:
             tbp = float(tbp_raw) if tbp_raw not in (None, "") else None
         except ValueError:
+            tbp = None
+        if tbp is not None and not math.isfinite(tbp):
             tbp = None
         points.append({
             "date": date,
