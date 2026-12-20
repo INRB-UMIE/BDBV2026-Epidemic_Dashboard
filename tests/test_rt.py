@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -123,3 +124,14 @@ def test_no_token_means_no_network(monkeypatch):
     import common.rt as rt
     monkeypatch.delenv("RT_GITHUB_TOKEN", raising=False)
     assert rt.latest_remote_rt() is None
+
+
+def test_non_finite_values_load_as_missing(tmp_path):
+    _write(tmp_path, "inrb_dashboard_Rt_data_20261102.csv",
+           "National,national,2026-10-01,inf,-inf,NaN\n"
+           "National,national,2026-10-02,1.2,1.0,1.4\n")
+    rt = load_rt_estimates(tmp_path)
+    assert rt["national"]["mean"] == [None, 1.2]
+    assert rt["national"]["lo"] == [None, 1.0]
+    assert rt["national"]["hi"] == [None, 1.4]
+    json.dumps(rt, allow_nan=False)  # what the page build does

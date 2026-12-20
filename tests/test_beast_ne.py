@@ -1,4 +1,5 @@
 import importlib
+import json
 from pathlib import Path
 
 beast = importlib.import_module("common.beast_ne")
@@ -83,3 +84,30 @@ def test_load_genomic_products_uses_beast_ne(tmp_path, monkeypatch):
     out = ds.load_genomic_products()
     assert out["skygrid"]["points"][0]["neMedian"] == 2
     assert out.get("ne_stale") is True  # tree folder 2026-08-20 > Ne 2026-08-10
+
+
+def test_non_finite_ne_rows_are_left_out(tmp_path):
+    path = tmp_path / "BDBV.ne.txt"
+    path.write_text(
+        "\tBDBV Ne\t\t\t\n"
+        "date\tmedian\tlower\tupper\n"
+        "2026-10-07\t1.5\t0.4\t3.0\n"
+        "2026-10-08\tNaN\t0.4\tinf\n",
+        encoding="utf-8",
+    )
+    result = beast._parse_ne_txt(path)
+    assert [p["date"] for p in result["points"]] == ["2026-10-07"]
+    json.dumps(result, allow_nan=False)
+
+
+def test_non_finite_skygrid_rows_are_left_out(tmp_path):
+    path = tmp_path / "BDBV_skygrid.tsv"
+    path.write_text(
+        "date\tmedian\tlower_95_hpd\tupper_95_hpd\ttime_into_past\n"
+        "2026-10-07\t1.5\t0.4\t3.0\t0.1\n"
+        "2026-10-08\t2.0\t-inf\t3.0\t0.0\n",
+        encoding="utf-8",
+    )
+    result = beast._parse_skygrid_tsv(path)
+    assert [p["date"] for p in result["points"]] == ["2026-10-07"]
+    json.dumps(result, allow_nan=False)
