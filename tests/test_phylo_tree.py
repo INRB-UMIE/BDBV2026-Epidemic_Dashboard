@@ -8,7 +8,7 @@ ds = importlib.import_module("common.data_sources")
 
 def _write_raw_tree(dirpath: Path, folder: str, name: str, body: str):
     drop = dirpath / folder
-    drop.mkdir(parents=True)
+    drop.mkdir(parents=True, exist_ok=True)
     (drop / name).write_text(body, encoding="utf-8")
 
 
