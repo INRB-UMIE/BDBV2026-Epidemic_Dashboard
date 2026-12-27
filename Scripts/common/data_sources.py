@@ -2020,6 +2020,28 @@ def _parse_confirmed_count(value) -> int | None:
     return int(round(float(num)))
 
 
+def _match_zone_noms(names, valid_noms) -> dict[str, str]:
+    """Map zone spellings that are not in ``valid_noms`` to the nom they mean.
+
+    Same rules as ``canonicalize_genomic_zones``: exact on ``_norm`` first
+    ('Nia-Nia' -> 'Nia Nia'), then a close match for letter-level typos
+    ('Gethy' -> 'Gety'). A name close to two zones is left unmatched rather
+    than guessed. Names with no match are absent from the result.
+    """
+    valid = set(valid_noms)
+    by_norm = {_norm(n): n for n in valid}
+    matched: dict[str, str] = {}
+    for name in sorted(set(names) - valid):
+        exact = by_norm.get(_norm(name))
+        if exact:
+            matched[name] = exact
+            continue
+        near = difflib.get_close_matches(name, valid, n=2, cutoff=0.85)
+        if len(near) == 1:
+            matched[name] = near[0]
+    return matched
+
+
 def load_confirmed_cases_timeseries(valid_noms: set[str]) -> dict | None:
     """Build carry-forward cumulative confirmed series for the Trends tab slider.
 
@@ -2036,6 +2058,20 @@ def load_confirmed_cases_timeseries(valid_noms: set[str]) -> dict | None:
     df["nom"] = df["nom"].astype(str).str.strip()
     df["nom"] = df["nom"].map(lambda n: _NAME_TO_NOM.get(n, n))
     df = df[~df["nom"].isin(_CONFIRMED_TS_SKIP_NOMS)]
+    # pandas reads the "NA" rows' name as missing, not as the text "NA".
+    df = df[df["nom"].notna()]
+    # Upstream spellings change over time ('Nia Nia' became 'Nia-Nia' in July
+    # 2026). A dropped row freezes its zone at the last matched value, so
+    # correct what can be matched and say what could not.
+    corrected = _match_zone_noms(df["nom"].unique(), valid_noms)
+    if corrected:
+        df["nom"] = df["nom"].map(lambda n: corrected.get(n, n))
+        print("  confirmed time series zone names: "
+              + ", ".join(f"{o!r}->{n!r}" for o, n in sorted(corrected.items())))
+    dropped = sorted(set(df["nom"]) - set(valid_noms))
+    if dropped:
+        print("  WARNING: confirmed time series rows dropped, "
+              f"unknown zone name(s): {dropped}")
     df = df[df["nom"].isin(valid_noms)]
 
     parsed_dates: list[tuple[date, str]] = []
