@@ -67,22 +67,31 @@ _TREE_GLOBS = (
 )
 
 
-def _preferred_tree_in(folder: Path) -> Path | None:
+def _trees_in(folder: Path) -> list[Path]:
+    """All ``.tree`` files in ``folder``, best match first (``_TREE_GLOBS`` order)."""
+    found: list[Path] = []
     for pattern in _TREE_GLOBS:
-        matches = sorted(folder.glob(pattern))
-        if matches:
-            return matches[0]
-    return None
+        for match in sorted(folder.glob(pattern)):
+            if match not in found:
+                found.append(match)
+    return found
 
 
-def resolve_latest_phylogeny_tree(*dirs: Path) -> Path | None:
-    """Return the preferred ``.tree`` from the newest ``YYYY-MM-DD`` folder.
+def _preferred_tree_in(folder: Path) -> Path | None:
+    trees = _trees_in(folder)
+    return trees[0] if trees else None
+
+
+def resolve_phylogeny_tree_candidates(*dirs: Path) -> list[Path]:
+    """Return every usable ``.tree``, newest dated folder first.
 
     Searches each directory root independently (typically ``data/phylogenies``
-    and ``outputs/beast``). Folder *names* decide recency — the newest date
-    that contains a usable tree wins, regardless of which root it lives under.
+    and ``outputs/beast``). Folder *names* decide recency, regardless of which
+    root a folder lives under. Within a folder, trees are ordered by
+    ``_TREE_GLOBS`` preference. The build tries them in order and falls back to
+    the next one when a tree fails validation.
     """
-    candidates: list[tuple[str, Path]] = []
+    folders: list[tuple[str, Path]] = []
     for raw in dirs:
         if raw is None:
             continue
@@ -90,15 +99,20 @@ def resolve_latest_phylogeny_tree(*dirs: Path) -> Path | None:
         if not base.is_dir():
             continue
         for folder in base.iterdir():
-            if not (folder.is_dir() and _DATE_DIR_RE.match(folder.name)):
-                continue
-            tree = _preferred_tree_in(folder)
-            if tree is not None:
-                candidates.append((folder.name, tree))
-    if not candidates:
-        return None
-    candidates.sort(key=lambda item: item[0])
-    return candidates[-1][1]
+            if folder.is_dir() and _DATE_DIR_RE.match(folder.name):
+                folders.append((folder.name, folder))
+    # Newest date first; the path breaks ties so the order is deterministic.
+    folders.sort(key=lambda item: (item[0], str(item[1])), reverse=True)
+    candidates: list[Path] = []
+    for _, folder in folders:
+        candidates.extend(_trees_in(folder))
+    return candidates
+
+
+def resolve_latest_phylogeny_tree(*dirs: Path) -> Path | None:
+    """Return the preferred ``.tree`` from the newest ``YYYY-MM-DD`` folder."""
+    candidates = resolve_phylogeny_tree_candidates(*dirs)
+    return candidates[0] if candidates else None
 
 
 def _classify_tip_names(raw: str) -> str:
