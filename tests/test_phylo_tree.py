@@ -8,7 +8,7 @@ ds = importlib.import_module("common.data_sources")
 
 def _write_raw_tree(dirpath: Path, folder: str, name: str, body: str):
     drop = dirpath / folder
-    drop.mkdir(parents=True)
+    drop.mkdir(parents=True, exist_ok=True)
     (drop / name).write_text(body, encoding="utf-8")
 
 
@@ -239,3 +239,44 @@ def test_load_genomic_products_uses_newer_beast_tree_and_ne(tmp_path, monkeypatc
     assert out["meta"]["updated"] == "2026-09-01"
     assert out["skygrid"]["points"][0]["neMedian"] == 2
     assert out.get("ne_stale") is not True
+
+
+_GOOD_NEXUS = (
+    "#NEXUS\nBegin trees;\n"
+    "tree TREE1 = [&R] ('26FHV045|PP_006XHKB.2|DRC|Ituri|Bunia|2026-05-03':0.1);\nEnd;\n"
+)
+# The filename declares n5 but the tree draws one tip, so the tip-count guard raises.
+_BAD_NAME = "Ituri.n5.GTR_SG.hipstrCA.tree"
+
+
+def test_resolve_phylogeny_tree_candidates_newest_first(tmp_path):
+    _write_raw_tree(tmp_path, "2026-08-13", "a.hipstr.tree", "#NEXUS\n")
+    _write_raw_tree(tmp_path, "2026-12-28", "b.hipstr.tree", "#NEXUS\n")
+    _write_raw_tree(tmp_path, "2026-11-11", "c.hipstr.tree", "#NEXUS\n")
+    names = [p.parent.name for p in phylo.resolve_phylogeny_tree_candidates(tmp_path)]
+    assert names == ["2026-12-28", "2026-11-11", "2026-08-13"]
+
+
+def test_load_genomic_products_falls_back_when_newest_tree_fails_guard(tmp_path, monkeypatch, capsys):
+    phylo_dir = tmp_path / "phy"
+    _write_raw_tree(phylo_dir, "2026-11-11", "Ituri.n1.GTR_SG.hipstrCA.tree", _GOOD_NEXUS)
+    _write_raw_tree(phylo_dir, "2026-12-28", _BAD_NAME, _GOOD_NEXUS)
+    monkeypatch.setattr(ds, "PHYLOGENIES_DIR", phylo_dir)
+    monkeypatch.setattr(ds, "GENOMIC_DIR", tmp_path / "missing-gen")
+    monkeypatch.setattr(ds, "BEAST_NE_DIR", tmp_path / "no-beast")
+    out = ds.load_genomic_products()  # must not raise
+    assert out["tips"][0]["id"] == "PP_006XHKB.2"
+    assert out["meta"]["updated"] == "2026-11-11"
+    log = capsys.readouterr().out
+    assert "::warning title=Phylogeny tree rejected::" in log
+    assert "older tree" in log
+
+
+def test_load_genomic_products_all_trees_bad_returns_empty_not_raise(tmp_path, monkeypatch, capsys):
+    phylo_dir = tmp_path / "phy"
+    _write_raw_tree(phylo_dir, "2026-12-28", _BAD_NAME, _GOOD_NEXUS)
+    monkeypatch.setattr(ds, "PHYLOGENIES_DIR", phylo_dir)
+    monkeypatch.setattr(ds, "GENOMIC_DIR", tmp_path / "missing-gen")
+    monkeypatch.setattr(ds, "BEAST_NE_DIR", tmp_path / "no-beast")
+    assert ds.load_genomic_products() == {}
+    assert "::warning title=No valid phylogeny tree::" in capsys.readouterr().out

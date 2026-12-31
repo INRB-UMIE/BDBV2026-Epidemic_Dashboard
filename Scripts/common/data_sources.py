@@ -45,7 +45,7 @@ from common.paths import (
     OUTPUT_DIR, GENOMIC_DIR, PHYLOGENIES_DIR, BEAST_NE_DIR,
     ROLLING_POSITIVITY_CSV, HEALTH_AREA_GEOJSON, HEALTH_AREA_ALIASES_CSV,
 )
-from common.phylo_tree import prepare_phylo_tree_products, resolve_latest_phylogeny_tree
+from common.phylo_tree import prepare_phylo_tree_products, resolve_phylogeny_tree_candidates
 from common.beast_ne import load_beast_ne_products, ne_stale_relative_to_tree
 
 # `from common.data_sources import *` (used by common/payload.py) only pulls
@@ -4148,18 +4148,35 @@ def load_genomic_products(genomic_dir=None, phylogenies_dir=None, beast_ne_dir=N
     When the phylogeny folder is newer than the Ne folder, the latest Ne is
     still used and ``ne_stale`` is set for the UI (translated client-side).
 
-    Falls back to the legacy Genomic_Epi bundle when no phylo tree is found.
+    A tree that fails validation is skipped with a ``::warning::`` annotation
+    and the next-newest tree is tried, so one bad file cannot abort the build.
+
+    Falls back to the legacy Genomic_Epi bundle when no valid phylo tree is found.
     Returns {} when neither source is present (build stays green).
     """
     phylo_base = Path(phylogenies_dir) if phylogenies_dir is not None else PHYLOGENIES_DIR
     d = Path(genomic_dir) if genomic_dir is not None else GENOMIC_DIR
     beast = Path(beast_ne_dir) if beast_ne_dir is not None else BEAST_NE_DIR
-    phylo_path = resolve_latest_phylogeny_tree(phylo_base, beast)
-    if phylo_path is not None:
-        products = prepare_phylo_tree_products(phylo_path)
-        if products:
-            print(f"  genomic tree: {phylo_path} ({len(products.get('tips', []))} tips)")
-            return _attach_ne_products(products, d, beast)
+    # A tree that fails validation must not stop the whole dashboard build:
+    # warn loudly, then try the next-newest tree, then the Genomic_Epi bundle.
+    skipped: list[Path] = []
+    for phylo_path in resolve_phylogeny_tree_candidates(phylo_base, beast):
+        try:
+            products = prepare_phylo_tree_products(phylo_path)
+        except (ValueError, OSError) as exc:
+            skipped.append(phylo_path)
+            print(f"::warning title=Phylogeny tree rejected::{phylo_path} skipped: {exc}")
+            continue
+        if not products:
+            continue
+        if skipped:
+            print(f"::warning title=Genomic tab using an older tree::newest tree "
+                  f"{skipped[0]} was rejected; using {phylo_path}")
+        print(f"  genomic tree: {phylo_path} ({len(products.get('tips', []))} tips)")
+        return _attach_ne_products(products, d, beast)
+    if skipped:
+        print(f"::warning title=No valid phylogeny tree::all {len(skipped)} tree(s) were "
+              f"rejected; falling back to the Genomic_Epi bundle (or an empty genomic slice)")
 
     tree_path = d / "ituri-tree.ptree"
     if not tree_path.exists():
