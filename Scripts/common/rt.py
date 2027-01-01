@@ -41,6 +41,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import os
 import re
 import ssl
@@ -118,7 +119,7 @@ def _num(v):
         f = float(v)
     except (TypeError, ValueError):
         return None
-    return round(f, 4) if f == f else None  # NaN -> None
+    return round(f, 4) if math.isfinite(f) else None  # NaN and inf -> None
 
 
 def load_rt_estimates(data_root: Path = DATA_ROOT) -> dict:
