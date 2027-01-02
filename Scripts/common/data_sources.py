@@ -735,6 +735,18 @@ def _norm(s) -> str:
     return _NORM_RE.sub("", folded.lower())
 
 
+def _health_zone_name_key(name: str) -> str:
+    """Normalize zone names, including Roman numerals used in Kinshasa."""
+    numerals = {"i": "1", "ii": "2", "iii": "3"}
+    folded = re.sub(
+        r"\b(iii|ii|i)\b",
+        lambda match: numerals[match.group(1).lower()],
+        str(name),
+        flags=re.IGNORECASE,
+    )
+    return _norm(folded)
+
+
 def _html_escape(s: str) -> str:
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
@@ -2414,15 +2426,55 @@ def load_public_health_context() -> dict[str, dict]:
 # per-zone payload
 # ---------------------------------------------------------------------------
 
-def _load_local_csv_fields() -> dict[str, dict]:
+def _load_local_csv_fields(
+    build_props: dict[str, dict] | None = None,
+) -> dict[str, dict]:
     """Load fields only available in the local metadata CSV (not in the build),
-    keyed by nom (using _NAME_TO_NOM to translate CSV name → build nom)."""
+    keyed by build GeoJSON nom, preferring the stable DHIS2 reference code."""
     if not METADATA_CSV.exists():
         print(f"  WARNING: {METADATA_CSV} not found, local-only fields unavailable")
         return {}
     df = pd.read_csv(METADATA_CSV)
     df = df.dropna(subset=["ref_dhis2"]).copy()
     df["name"] = df["name"].astype(str)
+    if "ref_dhis2" in df.columns:
+        df["ref_dhis2"] = df["ref_dhis2"].astype(str).str.strip()
+
+    if build_props is None:
+        build_props = (
+            _load_build_geojson_properties()
+            if BUILD_GEOJSON.exists()
+            else {}
+        )
+    names_by_key: dict[str, list[str]] = {}
+    noms_by_ref: dict[str, str | None] = {}
+    for nom, props in build_props.items():
+        key = _health_zone_name_key(nom)
+        if key:
+            names_by_key.setdefault(key, []).append(nom)
+        ref = str(props.get("ref_dhis2") or "").strip()
+        if ref:
+            noms_by_ref[ref] = nom if ref not in noms_by_ref else None
+
+    aliases = {
+        "Bena Tshiadi": "Bena Tshadi",
+        "Djalo Djeka": "Djalo Ndjeka",
+        "Hauts-Plateaux": "Haut Plateau",
+        "Lolanga Mampoko": "Mampoko",
+        "Mwene Ditu": "Mweneditu",
+    }
+
+    def resolve_nom(name: str, ref: str) -> str | None:
+        if ref and ref in noms_by_ref:
+            return noms_by_ref[ref]
+        for candidate in (aliases.get(name), name):
+            if candidate is None:
+                continue
+            matches = names_by_key.get(_health_zone_name_key(candidate), [])
+            if len(matches) == 1:
+                return matches[0]
+        translated = _NAME_TO_NOM.get(name)
+        return translated if translated in build_props else None
 
     if "relative_risk" not in df.columns and "projected_true_infections" in df.columns:
         proj = pd.to_numeric(df["projected_true_infections"], errors="coerce")
@@ -2437,9 +2489,13 @@ def _load_local_csv_fields() -> dict[str, dict]:
     ]
     fields_i: list[str] = []
     out: dict[str, dict] = {}
+    unmatched: list[str] = []
     for _, row in df.iterrows():
         name = row["name"]
-        nom = _NAME_TO_NOM.get(name, name)
+        nom = resolve_nom(name, row.get("ref_dhis2", ""))
+        if nom is None:
+            unmatched.append(f"{name} [{row.get('ref_dhis2', '')}]")
+            continue
         rec: dict = {}
         for c in fields_f:
             if c in df.columns:
@@ -2448,6 +2504,21 @@ def _load_local_csv_fields() -> dict[str, dict]:
             if c in df.columns:
                 rec[c] = _i(row.get(c))
         out[nom] = rec
+
+    if unmatched:
+        print(
+            "  WARNING: health-zone metadata rows did not match a build zone: "
+            + ", ".join(unmatched)
+        )
+    missing = [
+        nom for nom in build_props
+        if out.get(nom, {}).get("relative_risk") is None
+    ]
+    if missing:
+        print(
+            "  WARNING: build zones without relative_risk metadata: "
+            + ", ".join(sorted(missing))
+        )
     return out
 
 
@@ -2807,7 +2878,7 @@ def load_metadata(
     """Assemble per-zone metadata from build GeoJSON properties (auto-discovered),
     OSRM matrices, IDP/Flowminder matrices, and local CSV fallback fields."""
     build_props = _load_build_geojson_properties()
-    local_fields = _load_local_csv_fields()
+    local_fields = _load_local_csv_fields(build_props)
 
     # OSRM matrices
     travel_times = _extract_matrix_column(OSRM_TRAVEL_TIME_CSV, "Mongbwalu")
